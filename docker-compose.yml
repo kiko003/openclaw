@@ -1,6 +1,8 @@
 services:
   openclaw-gateway:
     image: ${OPENCLAW_IMAGE:-openclaw:local}
+    networks:
+      - proxy
     environment:
       HOME: /home/node
       TERM: xterm-256color
@@ -10,6 +12,23 @@ services:
       CLAUDE_WEB_SESSION_KEY: ${CLAUDE_WEB_SESSION_KEY:-}
       CLAUDE_WEB_COOKIE: ${CLAUDE_WEB_COOKIE:-}
       TZ: ${OPENCLAW_TZ:-UTC}
+      OPENCLAW_GATEWAY_CONTROLUI_ALLOWEDORIGINS: ${OPENCLAW_GATEWAY_CONTROLUI_ALLOWEDORIGINS:-}
+      OPENCLAW_GATEWAY_PASSWORD: ${OPENCLAW_GATEWAY_PASSWORD:-}
+      OPENCLAW_GATEWAY_TRUSTED_PROXIES: ${OPENCLAW_GATEWAY_TRUSTED_PROXIES:-}
+    labels:
+      - "traefik.enable=true"
+      # Rule: Respond to openclaw.local OR the IP of PC2
+      - "traefik.http.routers.openclaw.rule=Host(`openclaw.sdai.duckdns.org`)"
+      - "traefik.http.routers.openclaw.entrypoints=websecure"
+      # This is the port inside the container Traefik should talk to
+      - "traefik.http.services.openclaw.loadbalancer.server.port=18789"
+      - "traefik.http.routers.openclaw.tls.certresolver=myresolver"
+        # 👇 ADD THIS
+      - "traefik.http.middlewares.openclaw-headers.headers.customrequestheaders.X-Forwarded-Proto=https"
+      - "traefik.http.middlewares.openclaw-headers.headers.customrequestheaders.X-Forwarded-Host=openclaw.sdai.duckdns.org"
+
+       # 👇 ATTACH IT
+      - "traefik.http.routers.openclaw.middlewares=openclaw-headers"
     volumes:
       - ${OPENCLAW_CONFIG_DIR}:/home/node/.openclaw
       - ${OPENCLAW_WORKSPACE_DIR}:/home/node/.openclaw/workspace
@@ -21,9 +40,9 @@ services:
       # - /var/run/docker.sock:/var/run/docker.sock
     # group_add:
     #   - "${DOCKER_GID:-999}"
-    ports:
-      - "${OPENCLAW_GATEWAY_PORT:-18789}:18789"
-      - "${OPENCLAW_BRIDGE_PORT:-18790}:18790"
+   # ports:
+    #  - "${OPENCLAW_GATEWAY_PORT:-18789}:18789"
+    #  - "${OPENCLAW_BRIDGE_PORT:-18790}:18790"
     init: true
     restart: unless-stopped
     command:
@@ -35,6 +54,7 @@ services:
         "${OPENCLAW_GATEWAY_BIND:-lan}",
         "--port",
         "18789",
+        "--allow-unconfigured",
       ]
     healthcheck:
       test:
@@ -76,3 +96,7 @@ services:
     entrypoint: ["node", "dist/index.js"]
     depends_on:
       - openclaw-gateway
+    
+networks:
+  proxy:
+    external: true
